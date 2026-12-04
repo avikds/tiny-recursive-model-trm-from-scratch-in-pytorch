@@ -433,3 +433,31 @@ class TRM(nn.Module):
 
         return logits, q
 
+# Step 7 - latent_recursion
+def latent_recursion(model, x, y, z, n=6):
+    """
+    Perform one full recursion of the Tiny Recursive Model.
+
+    Update the latent representation n times, followed by
+    a single update of the answer representation.
+
+    Args:
+        model: An object implementing update_z(x, y, z)
+               and update_y(y, z).
+        x (torch.Tensor): Embedded input question.
+        y (torch.Tensor): Current answer representation.
+        z (torch.Tensor): Current latent representation.
+        n (int): Number of latent updates.
+
+    Returns:
+        tuple: Updated answer and latent representations (y, z).
+    """
+    # Perform n successive updates of the latent representation.
+    for _ in range(n):
+        z = model.update_z(x, y, z)
+
+    # Update the answer once using the final latent representation.
+    y = model.update_y(y, z)
+
+    return y, z
+
