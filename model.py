@@ -461,3 +461,68 @@ def latent_recursion(model, x, y, z, n=6):
 
     return y, z
 
+# Step 8 - deep_recursion
+def deep_recursion(model, x, y, z, n=6, T=3, one_step_grad=False):
+    """
+    Perform T complete recursion processes, tracking gradients only
+    through the final recursion process.
+
+    The first T - 1 recursion processes run without gradients.
+    The final recursion process runs with gradients enabled.
+
+    When one_step_grad=True, only the final latent update and the
+    answer update of the last recursion process track gradients.
+
+    Args:
+        model: TRM model implementing update_z(), update_y(), and heads().
+        x (torch.Tensor): Embedded question of shape (B, L, d).
+        y (torch.Tensor): Initial answer representation.
+        z (torch.Tensor): Initial latent representation.
+        n (int): Number of latent updates per recursion process.
+        T (int): Total number of recursion processes.
+        one_step_grad (bool): Whether to track gradients through only
+                              the final latent update and answer update.
+
+    Returns:
+        tuple:
+            ((y, z), logits, q):
+                y: Detached final answer representation.
+                z: Detached final latent representation.
+                logits: Token prediction logits with gradients.
+                q: Halting logits with gradients.
+    """
+    # Detach the incoming states to prevent gradients from
+    # propagating into previous supervision steps.
+    y = y.detach()
+    z = z.detach()
+
+    # Run the first T - 1 recursion processes without gradients.
+    for _ in range(T - 1):
+        with torch.no_grad():
+            y, z = latent_recursion(model, x, y, z, n)
+
+    # Perform the final recursion process.
+    if one_step_grad:
+        # Run the first n - 1 latent updates without gradients.
+        with torch.no_grad():
+            for _ in range(n - 1):
+                z = model.update_z(x, y, z)
+
+        # Track gradients through the final latent update.
+        z = model.update_z(x, y, z)
+
+        # Track gradients through the answer update.
+        y = model.update_y(y, z)
+
+    else:
+        # Track gradients through all n latent updates
+        # and the answer update in the final recursion.
+        y, z = latent_recursion(model, x, y, z, n)
+
+    # Generate token prediction logits and halting logits.
+    logits, q = model.heads(y)
+
+    # Return detached states for the next supervision step,
+    # while preserving gradients in logits and q.
+    return (y.detach(), z.detach()), logits, q
+

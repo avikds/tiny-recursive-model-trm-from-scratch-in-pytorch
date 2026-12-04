@@ -17,6 +17,7 @@ python scaffold.py
 - [x] **5.** TinyNet
 - [x] **6.** TRM
 - [x] **7.** latent_recursion
+- [x] **8.** deep_recursion
 
 ---
 
