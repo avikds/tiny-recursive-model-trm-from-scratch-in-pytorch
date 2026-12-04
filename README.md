@@ -14,6 +14,7 @@ python scaffold.py
 - [x] **2.** SwiGLU
 - [x] **3.** Attention
 - [x] **4.** Block
+- [x] **5.** TinyNet
 
 ---
 

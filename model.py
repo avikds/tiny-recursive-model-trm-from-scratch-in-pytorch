@@ -211,3 +211,46 @@ class Block(nn.Module):
 
         return h
 
+# Step 5 - TinyNet
+class TinyNet(nn.Module):
+    """
+    Complete Tiny Recursive Model network consisting of stacked blocks.
+
+    Each block has its own independent parameters and is applied
+    sequentially to the input.
+
+    Input shape:  (B, L, d)
+    Output shape: (B, L, d)
+    """
+
+    def __init__(self, d, seq_len, n_layers=2, attention=False, n_heads=4, expansion=4):
+        super().__init__()
+
+        # Create n_layers independent Block instances.
+        self.layers = nn.ModuleList([
+            Block(
+                d=d,
+                seq_len=seq_len,
+                attention=attention,
+                n_heads=n_heads,
+                expansion=expansion
+            )
+            for _ in range(n_layers)
+        ])
+
+    def forward(self, h):
+        """
+        Apply all network blocks sequentially.
+
+        Args:
+            h (torch.Tensor): Input tensor of shape (B, L, d).
+
+        Returns:
+            torch.Tensor: Output tensor of shape (B, L, d).
+        """
+        # Pass the input through each block in sequence.
+        for layer in self.layers:
+            h = layer(h)
+
+        return h
+
