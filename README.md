@@ -22,6 +22,7 @@ python scaffold.py
 - [x] **10.** trm_loss
 - [x] **11.** EMA
 - [x] **12.** train_step
+- [x] **13.** predict
 
 ---
 

@@ -792,3 +792,64 @@ def train_step(
         "batch_sizes": batch_sizes
     }
 
+# Step 13 - predict
+def predict(model, tokens, N_sup=16, n=6, T=3):
+    """
+    Run the TRM model for N_sup supervision steps without gradients
+    or early halting.
+
+    Record the predicted puzzle grid and halting logit after
+    every supervision step.
+
+    Args:
+        model (TRM): Trained Tiny Recursive Model.
+        tokens (torch.Tensor): Input token IDs of shape (B, L).
+        N_sup (int): Number of supervision steps.
+        n (int): Number of latent updates per recursion process.
+        T (int): Number of recursion processes per supervision step.
+
+    Returns:
+        tuple:
+            answers (torch.Tensor): Predicted grids of shape
+                                    (N_sup, B, L), with dtype torch.int64.
+            q_values (torch.Tensor): Halting logits of shape (N_sup, B).
+    """
+
+    # Disable gradient computation throughout inference.
+    with torch.no_grad():
+
+        # Compute input embeddings once before the supervision loop.
+        x = model.input_embedding(tokens)
+
+        # Initialize answer and latent representations.
+        y, z = model.init_carry(len(tokens))
+
+        # Store predictions and halting logits from every step.
+        answers = []
+        q_values = []
+
+        # Run all supervision steps without early halting.
+        for _ in range(N_sup):
+
+            # Perform one complete deep recursion process.
+            (y, z), logits, q = deep_recursion(
+                model,
+                x,
+                y,
+                z,
+                n=n,
+                T=T
+            )
+
+            # Record the predicted token for every puzzle cell.
+            answers.append(logits.argmax(dim=-1))
+
+            # Record the halting logit for every puzzle.
+            q_values.append(q)
+
+        # Stack predictions and halting logits across supervision steps.
+        answers = torch.stack(answers, dim=0)
+        q_values = torch.stack(q_values, dim=0)
+
+    return answers, q_values
+
