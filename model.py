@@ -71,3 +71,74 @@ class SwiGLU(nn.Module):
         # Project the hidden representation back to the input dimension.
         return self.down(hidden)
 
+# Step 3 - Attention
+import math
+
+
+class Attention(nn.Module):
+    """
+    Bias-free multi-head self-attention without an attention mask.
+
+    Input shape:  (B, L, d)
+    Output shape: (B, L, d)
+    """
+
+    def __init__(self, d, n_heads):
+        super().__init__()
+
+        # Store the number of attention heads.
+        self.n_heads = n_heads
+
+        # Calculate the dimension assigned to each attention head.
+        self.head_dim = d // n_heads
+
+        # Ensure the embedding dimension is divisible by the number of heads.
+        if d % n_heads != 0:
+            raise ValueError("d must be divisible by n_heads.")
+
+        # Project the input into queries, keys, and values.
+        self.qkv = nn.Linear(d, 3 * d, bias=False)
+
+        # Project the concatenated attention heads back to dimension d.
+        self.proj = nn.Linear(d, d, bias=False)
+
+    def forward(self, x):
+        """
+        Apply multi-head self-attention to the input sequence.
+
+        Args:
+            x (torch.Tensor): Input tensor of shape (B, L, d).
+
+        Returns:
+            torch.Tensor: Attention output of shape (B, L, d).
+        """
+        B, L, d = x.shape
+
+        # Project the input into queries, keys, and values.
+        q, k, v = self.qkv(x).chunk(3, dim=-1)
+
+        # Split each projection into multiple attention heads.
+        # Shape: (B, L, n_heads, head_dim)
+        q = q.view(B, L, self.n_heads, self.head_dim).transpose(1, 2)
+        k = k.view(B, L, self.n_heads, self.head_dim).transpose(1, 2)
+        v = v.view(B, L, self.n_heads, self.head_dim).transpose(1, 2)
+
+        # Calculate scaled attention scores.
+        # Shape: (B, n_heads, L, L)
+        scores = torch.matmul(q, k.transpose(-2, -1))
+        scores = scores / math.sqrt(self.head_dim)
+
+        # Normalize attention scores using softmax.
+        attn_weights = torch.softmax(scores, dim=-1)
+
+        # Compute the weighted sum of the value vectors.
+        # Shape: (B, n_heads, L, head_dim)
+        out = torch.matmul(attn_weights, v)
+
+        # Concatenate all attention heads.
+        # Shape: (B, L, d)
+        out = out.transpose(1, 2).contiguous().view(B, L, d)
+
+        # Apply the final output projection.
+        return self.proj(out)
+

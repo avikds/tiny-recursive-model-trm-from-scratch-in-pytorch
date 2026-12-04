@@ -12,6 +12,7 @@ python scaffold.py
 
 - [x] **1.** rms_norm
 - [x] **2.** SwiGLU
+- [x] **3.** Attention
 
 ---
 
