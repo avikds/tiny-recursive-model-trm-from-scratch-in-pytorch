@@ -612,3 +612,73 @@ def trm_loss(logits, q, y_true):
 
     return loss, solved
 
+# Step 11 - EMA
+import copy
+
+
+class EMA:
+    """
+    Exponential Moving Average of a model's parameters.
+
+    Maintains a smoothed copy of the model parameters using:
+
+        shadow = decay * shadow + (1 - decay) * parameter
+
+    The original model remains unchanged when retrieving the
+    averaged model.
+    """
+
+    def __init__(self, model, decay=0.999):
+        """
+        Initialize the EMA shadow parameters.
+
+        Args:
+            model (nn.Module): Model whose parameters are tracked.
+            decay (float): EMA decay factor, defaulting to 0.999.
+        """
+        self.decay = decay
+
+        # Create detached copies of all model parameters.
+        # Each shadow parameter owns independent memory.
+        self.shadow = {
+            name: param.detach().clone()
+            for name, param in model.named_parameters()
+        }
+
+    @torch.no_grad()
+    def update(self, model):
+        """
+        Update the EMA shadow parameters using the current model weights.
+
+        Args:
+            model (nn.Module): Model containing the latest parameters.
+        """
+        for name, param in model.named_parameters():
+            # Update the moving average in place.
+            self.shadow[name].mul_(self.decay).add_(
+                param.detach(),
+                alpha=1.0 - self.decay
+            )
+
+    @torch.no_grad()
+    def averaged(self, model):
+        """
+        Return a deep copy of the model with EMA parameters.
+
+        The original model and its parameters remain unchanged.
+
+        Args:
+            model (nn.Module): Model to copy.
+
+        Returns:
+            nn.Module: Deep-copied model containing averaged parameters.
+        """
+        # Create an independent copy of the original model.
+        averaged_model = copy.deepcopy(model)
+
+        # Replace the copied model's parameters with EMA averages.
+        for name, param in averaged_model.named_parameters():
+            param.copy_(self.shadow[name])
+
+        return averaged_model
+

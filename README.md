@@ -20,6 +20,7 @@ python scaffold.py
 - [x] **8.** deep_recursion
 - [x] **9.** effective_depth
 - [x] **10.** trm_loss
+- [x] **11.** EMA
 
 ---
 
