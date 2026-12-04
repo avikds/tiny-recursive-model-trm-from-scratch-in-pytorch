@@ -566,3 +566,49 @@ def effective_depth(T, n, n_layers, N_sup=1, one_step_grad=False):
         "total": total
     }
 
+# Step 10 - trm_loss
+def trm_loss(logits, q, y_true):
+    """
+    Calculate the TRM loss for one supervision step.
+
+    The total loss is the sum of:
+        1. Token-level cross-entropy loss.
+        2. Binary cross-entropy loss for the halting prediction.
+
+    Args:
+        logits (torch.Tensor): Predicted token logits of shape (B, L, n_tokens).
+        q (torch.Tensor): Halting logits of shape (B,).
+        y_true (torch.Tensor): Correct token IDs of shape (B, L).
+
+    Returns:
+        tuple:
+            loss (torch.Tensor): Scalar total loss.
+            solved (torch.Tensor): Boolean tensor of shape (B,),
+                                   indicating whether each entire grid
+                                   is predicted correctly.
+    """
+
+    # Calculate cross-entropy loss over all puzzle cells.
+    answer_loss = F.cross_entropy(
+        logits.reshape(-1, logits.size(-1)),
+        y_true.reshape(-1)
+    )
+
+    # Check whether every cell in each predicted grid is correct.
+    predictions = logits.argmax(dim=-1)
+    solved = (predictions == y_true).all(dim=-1)
+
+    # Convert the boolean solved flags into the Q-head's data type.
+    solved_targets = solved.to(dtype=q.dtype)
+
+    # Calculate the halting loss directly from the Q-head logits.
+    halting_loss = F.binary_cross_entropy_with_logits(
+        q,
+        solved_targets
+    )
+
+    # Combine the answer and halting losses.
+    loss = answer_loss + halting_loss
+
+    return loss, solved
+

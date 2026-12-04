@@ -19,6 +19,7 @@ python scaffold.py
 - [x] **7.** latent_recursion
 - [x] **8.** deep_recursion
 - [x] **9.** effective_depth
+- [x] **10.** trm_loss
 
 ---
 
