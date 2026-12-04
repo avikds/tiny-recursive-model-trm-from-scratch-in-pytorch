@@ -254,3 +254,182 @@ class TinyNet(nn.Module):
 
         return h
 
+# Step 6 - TRM
+class TRM(nn.Module):
+    """
+    Tiny Recursive Model (TRM).
+
+    Maintains an embedded input question (x), an answer representation (y),
+    and a latent representation (z).
+
+    The model provides separate update rules for the latent and answer
+    representations, along with token prediction and halting heads.
+    """
+
+    def __init__(
+        self,
+        n_tokens,
+        d,
+        seq_len,
+        n_layers=2,
+        attention=False,
+        n_heads=4,
+        separate=False,
+        expansion=4
+    ):
+        super().__init__()
+
+        # Store the number of cells in each puzzle.
+        self.seq_len = seq_len
+
+        # Convert token IDs into d-dimensional embeddings.
+        self.embed = nn.Embedding(n_tokens, d)
+
+        # Add learnable positional embeddings when using self-attention.
+        if attention:
+            self.pos = nn.Parameter(
+                0.02 * torch.randn(seq_len, d)
+            )
+        else:
+            self.pos = None
+
+        # Create the network used for latent and answer updates.
+        self.net = TinyNet(
+            d,
+            seq_len,
+            n_layers,
+            attention,
+            n_heads,
+            expansion
+        )
+
+        # Optionally create a separate network for answer updates.
+        self.net_y = (
+            TinyNet(
+                d,
+                seq_len,
+                n_layers,
+                attention,
+                n_heads,
+                expansion
+            )
+            if separate else None
+        )
+
+        # Project the final answer representation into token logits.
+        self.output_head = nn.Linear(d, n_tokens, bias=False)
+
+        # Predict the halting probability from the answer representation.
+        self.q_head = nn.Linear(d, 1)
+
+        # Initialize the halting head with zero weights and bias -5.0.
+        nn.init.zeros_(self.q_head.weight)
+        nn.init.constant_(self.q_head.bias, -5.0)
+
+        # Register the initial answer and latent vectors as model buffers.
+        # These are not trainable parameters but move with the model.
+        self.register_buffer("y_init", torch.randn(d))
+        self.register_buffer("z_init", torch.randn(d))
+
+    def input_embedding(self, tokens):
+        """
+        Convert input token IDs into embedded representations.
+
+        Args:
+            tokens (torch.Tensor): Integer token IDs of shape (B, L).
+
+        Returns:
+            torch.Tensor: Embedded input of shape (B, L, d).
+        """
+        # Generate token embeddings.
+        x = self.embed(tokens)
+
+        # Add positional embeddings when they are available.
+        if self.pos is not None:
+            x = x + self.pos.unsqueeze(0)
+
+        return x
+
+    def init_carry(self, batch_size):
+        """
+        Initialize the answer (y) and latent (z) representations.
+
+        Each initial vector is repeated across the batch and sequence
+        dimensions. Cloning ensures that the returned tensors own
+        independent memory.
+
+        Args:
+            batch_size (int): Number of puzzles in the batch.
+
+        Returns:
+            tuple: (y, z), each of shape (batch_size, seq_len, d).
+        """
+        # Repeat the initial answer vector across the batch and cells.
+        y = self.y_init.view(1, 1, -1).expand(
+            batch_size, self.seq_len, -1
+        ).clone()
+
+        # Repeat the initial latent vector across the batch and cells.
+        z = self.z_init.view(1, 1, -1).expand(
+            batch_size, self.seq_len, -1
+        ).clone()
+
+        return y, z
+
+    def update_z(self, x, y, z):
+        """
+        Update the latent representation using the embedded question,
+        current answer, and current latent state.
+
+        Args:
+            x (torch.Tensor): Embedded question of shape (B, L, d).
+            y (torch.Tensor): Current answer of shape (B, L, d).
+            z (torch.Tensor): Current latent state of shape (B, L, d).
+
+        Returns:
+            torch.Tensor: Updated latent representation.
+        """
+        return self.net(x + y + z)
+
+    def update_y(self, y, z):
+        """
+        Update the answer representation using the current answer
+        and latent state.
+
+        Uses a separate network when separate=True; otherwise,
+        reuses the shared network.
+
+        Args:
+            y (torch.Tensor): Current answer of shape (B, L, d).
+            z (torch.Tensor): Current latent state of shape (B, L, d).
+
+        Returns:
+            torch.Tensor: Updated answer representation.
+        """
+        net = self.net_y if self.net_y is not None else self.net
+
+        return net(y + z)
+
+    def heads(self, y):
+        """
+        Generate token prediction logits and halting logits.
+
+        Args:
+            y (torch.Tensor): Answer representation of shape (B, L, d).
+
+        Returns:
+            tuple:
+                logits (torch.Tensor): Shape (B, L, n_tokens).
+                q (torch.Tensor): Shape (B,).
+        """
+        # Generate token prediction logits for every puzzle cell.
+        logits = self.output_head(y)
+
+        # Average the answer representation across sequence positions.
+        pooled = y.mean(dim=1)
+
+        # Generate one halting logit per puzzle.
+        q = self.q_head(pooled).squeeze(-1)
+
+        return logits, q
+

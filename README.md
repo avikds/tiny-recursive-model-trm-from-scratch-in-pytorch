@@ -15,6 +15,7 @@ python scaffold.py
 - [x] **3.** Attention
 - [x] **4.** Block
 - [x] **5.** TinyNet
+- [x] **6.** TRM
 
 ---
 
