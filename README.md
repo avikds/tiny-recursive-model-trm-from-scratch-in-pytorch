@@ -11,6 +11,7 @@ python scaffold.py
 ## Steps
 
 - [x] **1.** rms_norm
+- [x] **2.** SwiGLU
 
 ---
 
