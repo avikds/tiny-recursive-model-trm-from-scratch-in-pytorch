@@ -682,3 +682,113 @@ class EMA:
 
         return averaged_model
 
+# Step 12 - train_step
+def train_step(
+    model,
+    opt,
+    tokens,
+    y_true,
+    N_sup=16,
+    n=6,
+    T=3,
+    ema=None,
+    one_step_grad=False,
+    halt=True
+):
+    """
+    Perform deep supervision on one mini-batch.
+
+    Each supervision step performs a recursive forward pass,
+    calculates the TRM loss, and takes one optimizer step.
+    The detached answer and latent representations are carried
+    forward between supervision steps.
+
+    Args:
+        model (TRM): Tiny Recursive Model.
+        opt: Optimizer used to update model parameters.
+        tokens (torch.Tensor): Input puzzle token IDs of shape (B, L).
+        y_true (torch.Tensor): Target solution tokens of shape (B, L).
+        N_sup (int): Maximum number of supervision steps.
+        n (int): Number of latent updates per recursion process.
+        T (int): Number of recursion processes per supervision step.
+        ema (EMA, optional): Exponential moving average tracker.
+        one_step_grad (bool): Whether to track gradients only through
+                              the final latent update and answer update.
+        halt (bool): Whether to remove puzzles predicted as solved.
+
+    Returns:
+        dict: Contains:
+            losses: List of scalar losses, one per supervision step.
+            batch_sizes: Number of puzzles processed at each step.
+    """
+
+    # Initialize the answer and latent representations for the batch.
+    y, z = model.init_carry(len(tokens))
+
+    # Store the loss and batch size for every supervision step.
+    losses = []
+    batch_sizes = []
+
+    # Perform up to N_sup deep supervision steps.
+    for _ in range(N_sup):
+
+        # Stop if no puzzles remain in the batch.
+        if len(tokens) == 0:
+            break
+
+        # Record the number of puzzles processed in this step.
+        batch_sizes.append(len(tokens))
+
+        # Recompute input embeddings because the embedding weights
+        # may have changed after the previous optimizer update.
+        x = model.input_embedding(tokens)
+
+        # Perform deep recursion and obtain updated carry states,
+        # token prediction logits, and halting logits.
+        (y, z), logits, q = deep_recursion(
+            model,
+            x,
+            y,
+            z,
+            n=n,
+            T=T,
+            one_step_grad=one_step_grad
+        )
+
+        # Calculate the combined answer and halting losses.
+        loss, solved = trm_loss(logits, q, y_true)
+
+        # Perform one optimizer update for this supervision step.
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+
+        # Update the exponential moving average when provided.
+        if ema is not None:
+            ema.update(model)
+
+        # Record the scalar loss for this supervision step.
+        losses.append(loss.item())
+
+        # Remove puzzles that the halting head predicts as solved.
+        if halt:
+            # Keep puzzles whose halting logit is non-positive.
+            keep = q.detach() <= 0
+
+            # Stop when every remaining puzzle is predicted as solved.
+            if not keep.any():
+                break
+
+            # Filter the input puzzles and their target solutions.
+            tokens = tokens[keep]
+            y_true = y_true[keep]
+
+            # Carry forward only the corresponding answer and latent states.
+            y = y[keep]
+            z = z[keep]
+
+    return {
+        "losses": losses,
+        "batch_sizes": batch_sizes
+    }
+
