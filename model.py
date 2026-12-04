@@ -853,3 +853,104 @@ def predict(model, tokens, N_sup=16, n=6, T=3):
 
     return answers, q_values
 
+# Step 14 - train_trm
+def train_trm(
+    model,
+    puzzles,
+    solutions,
+    n_batches,
+    batch_size=32,
+    lr=1e-4,
+    weight_decay=1.0,
+    ema_decay=0.999,
+    N_sup=16,
+    n=6,
+    T=3,
+    one_step_grad=False,
+    seed=0
+):
+    """
+    Train the Tiny Recursive Model using AdamW, EMA, and deep supervision.
+
+    Mini-batches are sampled randomly with a seeded generator.
+    Each mini-batch is processed through the train_step function,
+    which performs the deep supervision and optimizer updates.
+
+    Args:
+        model (TRM): Tiny Recursive Model to train.
+        puzzles (torch.Tensor): Input Sudoku puzzles.
+        solutions (torch.Tensor): Corresponding target solutions.
+        n_batches (int): Number of mini-batches to train on.
+        batch_size (int): Number of puzzles per mini-batch.
+        lr (float): Learning rate for AdamW.
+        weight_decay (float): Weight decay coefficient for AdamW.
+        ema_decay (float): Decay factor for the EMA.
+        N_sup (int): Maximum number of supervision steps.
+        n (int): Number of latent updates per recursion process.
+        T (int): Number of recursion processes per supervision step.
+        one_step_grad (bool): Whether to use one-step gradient computation.
+        seed (int): Random seed for reproducible mini-batch sampling.
+
+    Returns:
+        dict: Contains:
+            ema: Exponential moving average tracker.
+            optimizer: AdamW optimizer.
+            history: List of training results for every mini-batch.
+    """
+
+    # Create the AdamW optimizer with the specified hyperparameters.
+    opt = torch.optim.AdamW(
+        model.parameters(),
+        lr=lr,
+        betas=(0.9, 0.95),
+        weight_decay=weight_decay
+    )
+
+    # Initialize EMA before the first optimizer update.
+    ema = EMA(model, decay=ema_decay)
+
+    # Create a seeded random generator for reproducible sampling.
+    g = torch.Generator().manual_seed(seed)
+
+    # Store the training results from every mini-batch.
+    history = []
+
+    # Run the outer training loop.
+    for _ in range(n_batches):
+
+        # Randomly sample indices for the current mini-batch.
+        # Sampling is performed with replacement.
+        idx = torch.randint(
+            0,
+            len(puzzles),
+            (batch_size,),
+            generator=g
+        )
+
+        # Select the corresponding puzzles and their solutions.
+        batch_puzzles = puzzles[idx]
+        batch_solutions = solutions[idx]
+
+        # Perform deep supervision and update the model parameters.
+        out = train_step(
+            model,
+            opt,
+            batch_puzzles,
+            batch_solutions,
+            N_sup=N_sup,
+            n=n,
+            T=T,
+            ema=ema,
+            one_step_grad=one_step_grad
+        )
+
+        # Record the results from the current mini-batch.
+        history.append(out)
+
+    # Return the EMA tracker, optimizer, and complete training history.
+    return {
+        "ema": ema,
+        "optimizer": opt,
+        "history": history
+    }
+
