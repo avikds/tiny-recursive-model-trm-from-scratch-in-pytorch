@@ -526,3 +526,43 @@ def deep_recursion(model, x, y, z, n=6, T=3, one_step_grad=False):
     # while preserving gradients in logits and q.
     return (y.detach(), z.detach()), logits, q
 
+# Step 9 - effective_depth
+def effective_depth(T, n, n_layers, N_sup=1, one_step_grad=False):
+    """
+    Calculate the effective computational depth of the TRM.
+
+    Args:
+        T (int): Number of recursion processes per supervision step.
+        n (int): Number of latent updates per recursion process.
+        n_layers (int): Number of layers in the TinyNet.
+        N_sup (int): Number of supervision steps.
+        one_step_grad (bool): Whether gradients are tracked only
+                              through the final two network evaluations.
+
+    Returns:
+        dict: Four integer values:
+            evaluations: Total network evaluations per supervision step.
+            with_gradient: Network evaluations tracked by backpropagation.
+            per_step: Effective network layers per supervision step.
+            total: Effective network layers across all supervision steps.
+    """
+
+    # Each recursion process performs n latent updates and one answer update.
+    evaluations = T * (n + 1)
+
+    # Calculate the number of network evaluations with gradients.
+    with_gradient = 2 if one_step_grad else n + 1
+
+    # Calculate the effective network depth per supervision step.
+    per_step = evaluations * n_layers
+
+    # Calculate the total effective depth across supervision steps.
+    total = per_step * N_sup
+
+    return {
+        "evaluations": evaluations,
+        "with_gradient": with_gradient,
+        "per_step": per_step,
+        "total": total
+    }
+
