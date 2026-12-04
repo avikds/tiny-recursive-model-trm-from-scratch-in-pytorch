@@ -142,3 +142,72 @@ class Attention(nn.Module):
         # Apply the final output projection.
         return self.proj(out)
 
+# Step 4 - Block
+class Block(nn.Module):
+    """
+    One layer of the Tiny Recursive Model network.
+
+    Performs sequence mixing followed by a SwiGLU feed-forward
+    transformation. Both operations use residual connections
+    followed by RMS normalisation.
+
+    Sequence mixing can be performed using either:
+        - Multi-head self-attention across sequence positions.
+        - A SwiGLU MLP operating along the sequence dimension.
+    """
+
+    def __init__(self, d, seq_len, attention=False, n_heads=4, expansion=4):
+        super().__init__()
+
+        # Store whether self-attention is used for sequence mixing.
+        self.attention = attention
+
+        # Create the sequence mixer.
+        if self.attention:
+            # Use multi-head self-attention across sequence positions.
+            self.mixer = Attention(d, n_heads)
+        else:
+            # Use a SwiGLU MLP that operates along the sequence axis.
+            self.mixer = SwiGLU(seq_len, expansion * seq_len)
+
+        # Create the feature-wise SwiGLU feed-forward layer.
+        self.mlp = SwiGLU(d, expansion * d)
+
+    def forward(self, h):
+        """
+        Apply sequence mixing and feature mixing with residual connections.
+
+        Args:
+            h (torch.Tensor): Input tensor of shape (B, L, d),
+                              where L is the sequence length.
+
+        Returns:
+            torch.Tensor: Output tensor of shape (B, L, d).
+        """
+
+        # First residual transformation: sequence mixing.
+        if self.attention:
+            # Self-attention operates directly on (B, L, d).
+            mixed = self.mixer(h)
+        else:
+            # Move the sequence dimension to the last axis.
+            # Shape: (B, d, L)
+            h_transposed = h.transpose(-1, -2)
+
+            # Apply the SwiGLU mixer along the sequence dimension.
+            mixed = self.mixer(h_transposed)
+
+            # Restore the original shape: (B, L, d).
+            mixed = mixed.transpose(-1, -2)
+
+        # Add the sequence-mixing result through a residual connection.
+        h = rms_norm(h + mixed)
+
+        # Second residual transformation: feature-wise mixing.
+        mlp_out = self.mlp(h)
+
+        # Add the feed-forward result and apply RMS normalisation.
+        h = rms_norm(h + mlp_out)
+
+        return h
+
